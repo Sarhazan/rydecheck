@@ -1,0 +1,1297 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RydeCheck | מערכת התאמת נסיעות</title>
+
+    <!-- Dependencies -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+
+    <style>
+        :root {
+            --glass-bg: rgba(15, 23, 42, 0.65);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --neon-blue: #38bdf8;
+            --neon-purple: #818cf8;
+            --neon-green: #34d399;
+            --neon-red: #f87171;
+        }
+
+        body {
+            font-family: 'Heebo', sans-serif;
+            background: radial-gradient(circle at top right, #1e293b, #0f172a, #020617);
+            background-attachment: fixed;
+            min-height: 100vh;
+            color: #f8fafc;
+        }
+
+        .glass {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        }
+
+        .glass-hover:hover {
+            background: rgba(30, 41, 59, 0.8);
+            border-color: rgba(56, 189, 248, 0.4);
+            transform: translateY(-2px);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--neon-blue);
+        }
+
+        .neon-text-blue {
+            text-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+        }
+
+        .neon-border-blue {
+            box-shadow: 0 0 15px rgba(56, 189, 248, 0.2);
+        }
+
+        .animate-in {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        @keyframes pulse-border {
+
+            0%,
+            100% {
+                border-color: rgba(139, 92, 246, 0.5);
+                box-shadow: 0 0 20px rgba(139, 92, 246, 0.3);
+            }
+
+            50% {
+                border-color: rgba(139, 92, 246, 1);
+                box-shadow: 0 0 40px rgba(139, 92, 246, 0.6);
+            }
+        }
+
+        .pulse-border {
+            animation: pulse-border 2s ease-in-out infinite;
+        }
+
+        @keyframes battery-fill {
+            0% {
+                background: linear-gradient(to right, #34d399 0%, #1e293b 0%);
+            }
+
+            100% {
+                background: linear-gradient(to right, #34d399 100%, #1e293b 100%);
+            }
+        }
+
+        @keyframes battery-glow {
+
+            0%,
+            100% {
+                box-shadow: 0 0 20px rgba(52, 211, 153, 0.4);
+            }
+
+            50% {
+                box-shadow: 0 0 40px rgba(52, 211, 153, 0.8);
+            }
+        }
+
+        .battery-ready {
+            animation: battery-glow 1.5s ease-in-out infinite;
+        }
+    </style>
+</head>
+
+<body class="selection:bg-blue-500/30">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect, useCallback, useRef } = React;
+
+        // --- Atomic UI Components ---
+
+        const Card = ({ children, className = "", noHover = false }) => (
+            <div className={`glass rounded-2xl p-6 transition-all duration-300 ${!noHover ? 'glass-hover' : ''} ${className}`}>
+                {children}
+            </div>
+        );
+
+        const Button = ({ children, onClick, disabled, variant = "primary", className = "" }) => {
+            const variants = {
+                primary: "bg-gradient-to-r from-sky-500 to-indigo-500 hover:from-sky-400 hover:to-indigo-400 text-white shadow-[0_0_15px_rgba(56,189,248,0.3)]",
+                secondary: "bg-slate-800/50 hover:bg-slate-700/50 text-slate-300 border border-slate-700",
+                success: "bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white shadow-[0_0_15px_rgba(52,211,153,0.3)]",
+                danger: "bg-gradient-to-r from-rose-500 to-red-500 hover:from-rose-400 hover:to-red-400 text-white shadow-[0_0_15px_rgba(244,63,94,0.3)]",
+                purple: "bg-gradient-to-r from-violet-500 to-fuchsia-500 hover:from-violet-400 hover:to-fuchsia-400 text-white shadow-[0_0_15px_rgba(139,92,246,0.3)]",
+                ghost: "bg-transparent hover:bg-white/5 text-slate-400"
+            };
+            return (
+                <button
+                    onClick={onClick}
+                    disabled={disabled}
+                    className={`px-5 py-2.5 rounded-xl font-bold transition-all duration-300 active:scale-95 flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed uppercase tracking-wider text-xs ${variants[variant]} ${className}`}
+                >
+                    {children}
+                </button>
+            );
+        };
+
+        const Badge = ({ children, variant = "default" }) => {
+            const variants = {
+                default: "bg-slate-800/50 text-slate-300 border border-slate-700",
+                blue: "bg-sky-500/10 text-sky-400 border border-sky-500/30",
+                green: "bg-emerald-500/10 text-emerald-400 border border-emerald-500/30",
+                red: "bg-rose-500/10 text-rose-400 border border-rose-500/30"
+            };
+            return (
+                <span className={`inline-flex items-center px-3 py-1 rounded-lg text-xs font-bold tracking-tight shadow-sm ${variants[variant]}`}>
+                    {children}
+                </span>
+            );
+        };
+
+        // FileUpload Component
+        const FileUpload = ({ label, onFileSelect, accept, fileName, isLoading, isSuccess, secondaryLabel, needsAttention, placeholderText }) => {
+            const [dragOver, setDragOver] = useState(false);
+
+            const handleDrop = (e) => {
+                e.preventDefault();
+                setDragOver(false);
+                const file = e.dataTransfer.files[0];
+                if (file) onFileSelect(file);
+            };
+
+            return (
+                <div className="flex-1 min-w-[220px]">
+                    <label className="block text-xs font-black uppercase tracking-widest text-slate-500 mb-3 mr-1">
+                        {label}
+                        {secondaryLabel && <span className="text-slate-600 font-normal ml-2">({secondaryLabel})</span>}
+                    </label>
+                    {needsAttention && (
+                        <div className="mb-2 text-center">
+                            <span className={`${needsAttention ? 'text-violet-400' : 'text-sky-400'} text-xs font-bold animate-pulse flex items-center justify-center gap-2`}>
+                                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                    <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                                </svg>
+                                כעת העלה את קובץ זה
+                            </span>
+                        </div>
+                    )}
+                    <div
+                        className={`group relative overflow-hidden border-2 border-dashed rounded-2xl p-8 text-center transition-all cursor-pointer ${needsAttention ? 'pulse-border' : ''
+                            } ${dragOver ? 'border-sky-500 bg-sky-500/10 scale-[1.02] shadow-[0_0_20px_rgba(56,189,248,0.2)]' :
+                                fileName ? 'border-emerald-500/50 bg-emerald-500/5' : 'border-slate-700 bg-slate-800/20 hover:border-slate-500 hover:bg-slate-800/40'
+                            } ${isLoading ? 'pointer-events-none' : ''}`}
+                        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                        onDragLeave={() => setDragOver(false)}
+                        onDrop={handleDrop}
+                        onClick={() => !isLoading && document.getElementById(`file-${label}`).click()}
+                    >
+                        <input
+                            type="file"
+                            accept={accept}
+                            onChange={(e) => onFileSelect(e.target.files[0])}
+                            className="hidden"
+                            id={`file-${label}`}
+                        />
+                        {isLoading ? (
+                            <div className="flex flex-col items-center gap-3 py-2">
+                                <div className="w-10 h-10 border-4 border-sky-100/20 border-t-sky-500 rounded-full animate-spin"></div>
+                                <span className="text-sm font-medium text-sky-400 animate-pulse">מעבד קובץ...</span>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col items-center gap-3 relative z-10">
+                                <div className={`p-4 rounded-full transition-all duration-500 ${fileName ? 'bg-emerald-500/20 text-emerald-400 rotate-[360deg]' : needsAttention ? 'bg-violet-500/10 text-violet-400 group-hover:scale-110' : 'bg-sky-500/10 text-sky-400 group-hover:scale-110'}`}>
+                                    <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        {fileName ? (
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" />
+                                        ) : (
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                                        )}
+                                    </svg>
+                                </div>
+                                <span className={`text-sm font-bold ${fileName ? 'text-emerald-400' : needsAttention ? 'text-violet-300' : 'text-slate-300'}`}>
+                                    {fileName ? fileName : (placeholderText || 'לחץ או גרור קובץ')}
+                                </span>
+                                {!fileName && <span className="text-[10px] text-slate-500 uppercase tracking-tighter">MAX 50MB • XLSX/CSV</span>}
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // CustomSelect Component
+        const CustomSelect = ({ options, value, onChange, placeholder, className }) => {
+            const [isOpen, setIsOpen] = useState(false);
+            const containerRef = useRef(null);
+
+            useEffect(() => {
+                if (!isOpen) return;
+                const handleClickOutside = (event) => {
+                    if (containerRef.current && !containerRef.current.contains(event.target)) {
+                        setIsOpen(false);
+                    }
+                };
+                document.addEventListener('click', handleClickOutside);
+                return () => document.removeEventListener('click', handleClickOutside);
+            }, [isOpen]);
+
+            const handleSelect = (opt) => {
+                setIsOpen(false);
+                onChange(opt);
+            };
+
+            return (
+                <div ref={containerRef} className={`relative ${className}`} style={{ zIndex: isOpen ? 100 : 1 }}>
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.preventDefault();
+                            setIsOpen(!isOpen);
+                        }}
+                        className="w-full bg-slate-800/40 border border-slate-700 rounded-xl px-4 py-2.5 text-right flex justify-between items-center focus:outline-none focus:ring-2 focus:ring-sky-500/50 transition-all hover:bg-slate-800/60"
+                    >
+                        <span className={`text-sm ${!value ? 'text-slate-500' : 'text-slate-200 font-bold'}`}>
+                            {value || placeholder}
+                        </span>
+                        <svg className={`w-4 h-4 text-sky-400 transition-transform duration-300 ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" />
+                        </svg>
+                    </button>
+                    {isOpen && (
+                        <div className="absolute top-full left-0 mt-2 w-full glass rounded-xl shadow-2xl overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200 z-[9999]">
+                            <div className="max-h-60 overflow-y-auto">
+                                {options.map((opt, idx) => (
+                                    <div
+                                        key={idx}
+                                        onClick={() => handleSelect(opt)}
+                                        className="px-4 py-3 hover:bg-sky-500/10 hover:text-sky-400 cursor-pointer text-slate-300 text-sm transition-colors border-b border-white/5 last:border-0"
+                                    >
+                                        {opt}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // DepartmentManager Component
+        const DepartmentManager = ({ departments, onAdd, onRemove }) => {
+            const [newDept, setNewDept] = useState('');
+
+            const handleAdd = () => {
+                if (newDept.trim() && !departments.includes(newDept.trim())) {
+                    onAdd(newDept.trim());
+                    setNewDept('');
+                }
+            };
+
+            return (
+                <Card className="mb-8 border-r-4 border-sky-500/50" noHover={true}>
+                    <div className="flex items-center gap-3 mb-6">
+                        <div className="p-2 bg-sky-500/10 rounded-lg">
+                            <svg className="w-5 h-5 text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                            </svg>
+                        </div>
+                        <h3 className="text-xl font-black uppercase tracking-widest text-slate-100">ניהול מחלקות</h3>
+                    </div>
+                    <div className="flex flex-wrap gap-2 mb-8 min-h-[40px] items-center">
+                        {departments.length > 0 ? departments.map((dept, idx) => (
+                            <Badge key={idx} variant="blue">
+                                {dept}
+                                <button
+                                    onClick={() => onRemove(dept)}
+                                    className="mr-2 text-sky-400 hover:text-sky-200 transition-colors"
+                                >
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M6 18L18 6M6 6l12 12" />
+                                    </svg>
+                                </button>
+                            </Badge>
+                        )) : (
+                            <span className="text-slate-500 text-xs italic">טרם נוספו מחלקות למערכת</span>
+                        )}
+                    </div>
+                    <div className="flex gap-3">
+                        <input
+                            type="text"
+                            value={newDept}
+                            onChange={(e) => setNewDept(e.target.value)}
+                            onKeyPress={(e) => e.key === 'Enter' && handleAdd()}
+                            placeholder="הוסף שם מחלקה חדשה..."
+                            className="flex-1 bg-slate-900/40 border border-slate-700 rounded-xl px-4 py-3 text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500/30 transition-all placeholder:text-slate-600 text-sm"
+                        />
+                        <Button onClick={handleAdd} variant="success" className="px-6">
+                            הוסף מחלקה
+                        </Button>
+                    </div>
+                </Card>
+            );
+        };
+
+        // ResultsTable Component
+        const ResultsTable = ({ title, columns, data, filterOptions, currentFilter, onFilterChange, colorRow }) => {
+            return (
+                <Card className="mb-8 overflow-hidden bg-slate-900/10" noHover={true}>
+                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
+                        <h3 className="text-xl font-black uppercase tracking-widest text-slate-100 flex items-center gap-3">
+                            <span className="w-1.5 h-8 bg-gradient-to-b from-sky-400 to-indigo-500 rounded-full shadow-[0_0_10px_rgba(56,189,248,0.5)]"></span>
+                            {title}
+                            <Badge variant="blue">{data.length}</Badge>
+                        </h3>
+                        {filterOptions && (
+                            <div className="flex items-center gap-1.5 bg-slate-900/50 p-1 rounded-xl border border-slate-700/50">
+                                {filterOptions.map((opt, idx) => (
+                                    <button
+                                        key={idx}
+                                        onClick={() => onFilterChange(opt.value)}
+                                        className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-widest transition-all duration-300 ${currentFilter === opt.value
+                                            ? 'bg-sky-500 text-white shadow-[0_0_15px_rgba(56,189,248,0.3)] scale-105'
+                                            : 'text-slate-500 hover:text-slate-300'
+                                            }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                    <div className="overflow-x-auto rounded-2xl border border-slate-800 backdrop-blur-sm">
+                        <table className="w-full border-collapse">
+                            <thead>
+                                <tr className="bg-slate-800/40 border-b border-slate-700">
+                                    {columns.map((col, idx) => (
+                                        <th key={idx} className="p-5 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">
+                                            {col.label}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800/50">
+                                {data.length > 0 ? data.map((row, idx) => {
+                                    const coloredClass = colorRow ? colorRow(row) : '';
+                                    return (
+                                        <tr
+                                            key={idx}
+                                            className={`group transition-colors ${coloredClass || (idx % 2 === 0 ? 'bg-transparent' : 'bg-white/5')} hover:bg-sky-500/5`}
+                                        >
+                                            {columns.map((col, cIdx) => (
+                                                <td key={cIdx} className="p-5 text-sm text-slate-300 font-medium tracking-tight">
+                                                    {row[col.key]}
+                                                </td>
+                                            ))}
+                                        </tr>
+                                    );
+                                }) : (
+                                    <tr>
+                                        <td colSpan={columns.length} className="p-16 text-center text-slate-500 uppercase tracking-widest text-xs font-bold">
+                                            No Data Found
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </Card>
+            );
+        };
+
+        // --- Constants ---
+
+        const CONSTANTS = {
+            SUPPLIER_STAGES: {
+                INITIAL: 0,
+                LOADING_FIRST: 1,
+                AWAITING_SECOND: 2,
+                COMPLETE: 3
+            },
+            SUPPLIERS: {
+                BON_TOR: 'בון תור',
+                HORI: 'חורי'
+            },
+            PRICE_KEYS: {
+                MAIN: 'מחיר',
+                SUPPLIER1: 'סה"כ ללקוח-לאחר הנחה',
+                SUPPLIER2: 'סה"כ ללקוח-לפני מעמ'
+            },
+            EXCEL_DATE_OFFSET: 25569,
+            MS_PER_DAY: 86400000,
+            PRICE_TOLERANCE: 0.01,
+            FILTER_OPTIONS: {
+                ALL: 'all',
+                ISSUES: 'issues',
+                PRICE_DIFF: 'price_diff',
+                MISSING: 'missing'
+            },
+            STATUS: {
+                OK: 'תקין',
+                PRICE_DIFF: 'פער מחיר',
+                MISSING_IN_SYSTEM: 'חסר במערכת שלנו',
+                MISSING_AT_SUPPLIER: 'חסר אצל ספק'
+            }
+        };
+
+        // --- Utilities ---
+
+        const parsePrice = (val) => {
+            if (val === undefined || val === null) return 0;
+            if (typeof val === 'number') return val;
+            const str = val.toString().trim();
+            if (!str) return 0;
+            const cleaned = str.replace(/[^\d.-]/g, '').trim();
+            if (!cleaned) return 0;
+            return parseFloat(cleaned) || 0;
+        };
+
+        const getPriceFromRow = (row, primaryKey) => {
+            if (!row) return 0;
+            if (row[primaryKey] !== undefined) return parsePrice(row[primaryKey]);
+            const keys = Object.keys(row);
+            const lookupKey = primaryKey.toLowerCase().trim();
+            for (let key of keys) {
+                const k = key.toLowerCase().trim();
+                if (k === lookupKey) return parsePrice(row[key]);
+                if (k === 'מחיר') return parsePrice(row[key]);
+                if (k.includes('מחיר מלא')) return parsePrice(row[key]);
+                if (k.includes('סה"כ ללקוח')) return parsePrice(row[key]);
+            }
+            return 0;
+        };
+
+        const formatDate = (val) => {
+            if (!val) return '';
+            if (typeof val === 'number') {
+                const date = new Date(Math.round((val - CONSTANTS.EXCEL_DATE_OFFSET) * CONSTANTS.MS_PER_DAY));
+                const day = String(date.getDate()).padStart(2, '0');
+                const month = String(date.getMonth() + 1).padStart(2, '0');
+                const year = date.getFullYear();
+                const hours = String(date.getHours()).padStart(2, '0');
+                const minutes = String(date.getMinutes()).padStart(2, '0');
+                return `${day}/${month}/${year} ${hours}:${minutes}`;
+            }
+            const str = String(val).trim();
+            if (str.includes('/')) {
+                const parts = str.split(/[\/\s:]+/);
+                if (parts.length >= 3) {
+                    const day = parts[0].padStart(2, '0');
+                    const month = parts[1].padStart(2, '0');
+                    let year = parts[2];
+                    if (year.length === 2) year = '20' + year;
+                    let time = "";
+                    if (parts[3] && parts[4]) {
+                        time = ` ${parts[3].padStart(2, '0')}:${parts[4].padStart(2, '0')}`;
+                    }
+                    return `${day}/${month}/${year}${time}`;
+                }
+            }
+            return str;
+        };
+
+        const getTimestamp = (val) => {
+            if (!val) return 0;
+            if (typeof val === 'number') return (val - CONSTANTS.EXCEL_DATE_OFFSET) * CONSTANTS.MS_PER_DAY;
+            const str = String(val).trim();
+            const parts = str.split(/[\/\s:]+/);
+            if (parts.length >= 3) {
+                const day = parseInt(parts[0]);
+                const month = parseInt(parts[1]) - 1;
+                let year = parseInt(parts[2]);
+                if (year < 100) year += 2000;
+                const hours = parts[3] ? parseInt(parts[3]) : 0;
+                const minutes = parts[4] ? parseInt(parts[4]) : 0;
+                return new Date(year, month, day, hours, minutes).getTime();
+            }
+            return 0;
+        };
+
+        const isSummaryRow = (row) => {
+            if (!row) return false;
+            const values = Object.values(row).map(v => String(v).toLowerCase());
+            return values.some(v => v.includes('סה"כ') || v.includes('total') || v.includes('סיכום') || v.includes('summary'));
+        };
+
+        const parseCSV = (file) => {
+            return new Promise((resolve, reject) => {
+                Papa.parse(file, {
+                    header: true,
+                    encoding: 'UTF-8',
+                    skipEmptyLines: true,
+                    complete: (results) => {
+                        const data = results.data.filter(row => !isSummaryRow(row));
+                        resolve(data);
+                    },
+                    error: (error) => reject(error)
+                });
+            });
+        };
+
+        const parseExcel = (file) => {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+                        const filteredJson = jsonData.filter(row => !isSummaryRow(row));
+                        resolve(filteredJson);
+                    } catch (error) {
+                        reject(error);
+                    }
+                };
+                reader.onerror = reject;
+                reader.readAsArrayBuffer(file);
+            });
+        };
+
+        const extractPassengerIds = (passengerField) => {
+            if (!passengerField) return [];
+            const passengers = passengerField.split(';');
+            const ids = [];
+            passengers.forEach(p => {
+                const trimmed = p.trim();
+                const lastSpace = trimmed.lastIndexOf(' ');
+                if (lastSpace !== -1) {
+                    const id = trimmed.substring(lastSpace + 1);
+                    if (/^\d+$/.test(id)) {
+                        ids.push(id);
+                    }
+                }
+            });
+            return ids;
+        };
+
+        // --- Random Demo Data Generator ---
+
+        const generateRandomDemoData = () => {
+            const cities = ['תל אביב', 'ירושלים', 'חיפה', 'באר שבע', 'אילת', 'נתניה', 'רמת גן', 'פתח תקווה', 'ראשון לציון', 'חולון'];
+            const firstNames = ['דוד', 'משה', 'יוסף', 'שרה', 'רחל', 'מרים', 'אברהם', 'יצחק', 'יעקב', 'לאה', 'דינה', 'אסתר'];
+            const lastNames = ['כהן', 'לוי', 'מזרחי', 'אבוטבול', 'ביטון', 'אוחיון', 'אזולאי', 'ישראלי', 'שלום', 'בן דוד'];
+            const departments = ['שיווק', 'פיתוח', 'מכירות', 'משאבי אנוש', 'כספים', 'תפעול'];
+
+            const randomInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+            const randomItem = (arr) => arr[randomInt(0, arr.length - 1)];
+            const randomPrice = () => randomInt(80, 350);
+
+            const randomDate = () => {
+                const now = new Date();
+                const day = randomInt(1, 28);
+                const hour = randomInt(6, 22);
+                const minute = randomInt(0, 59);
+                return `${String(day).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+            };
+
+            const numEmployees = randomInt(15, 20);
+            const employees = [];
+            const employeeIds = [];
+            for (let i = 0; i < numEmployees; i++) {
+                const id = String(randomInt(1000, 9999));
+                employeeIds.push(id);
+                employees.push({
+                    'מספר נוסע': id,
+                    'שם': `${randomItem(firstNames)} ${randomItem(lastNames)}`,
+                    'מחלקה': randomItem(departments)
+                });
+            }
+
+            const numRides = randomInt(10, 15);
+            const mainRides = [];
+            const rideIds = [];
+
+            for (let i = 0; i < numRides; i++) {
+                const rideId = String(randomInt(100000, 999999));
+                rideIds.push(rideId);
+                const numPassengers = randomInt(1, 4);
+                const passengerList = [];
+                for (let j = 0; j < numPassengers; j++) {
+                    const emp = employees[randomInt(0, employees.length - 1)];
+                    passengerList.push(`${emp['שם']} ${emp['מספר נוסע']}`);
+                }
+
+                mainRides.push({
+                    '_ID': rideId,
+                    'תאריך': randomDate(),
+                    'נוסעים': passengerList.join('; '),
+                    'מחיר': String(randomPrice()),
+                    'ספק': randomItem(['בון תור', 'חורי']),
+                    'מוצא': randomItem(cities),
+                    'יעד': randomItem(cities)
+                });
+            }
+
+            const supplier1 = [];
+            const supplier2 = [];
+
+            mainRides.forEach(ride => {
+                const includeInSupplier = Math.random() > 0.15;
+                if (!includeInSupplier) return;
+
+                const basePrice = parseFloat(ride['מחיר']);
+                const priceVariation = randomInt(-15, 15);
+                const supplierPrice = Math.max(50, basePrice + priceVariation);
+
+                const dateParts = ride['תאריך'].split(/[\/\s:]/);
+                const day = parseInt(dateParts[0]);
+                const month = parseInt(dateParts[1]);
+                const year = parseInt(dateParts[2]);
+                const hour = parseInt(dateParts[3]);
+                const minute = parseInt(dateParts[4]);
+                const excelDate = new Date(year, month - 1, day, hour, minute);
+                const serialDate = (excelDate.getTime() / 86400000) + 25569;
+
+                const supplierRide = {
+                    'מספר ויזה': ride['_ID'],
+                    'תאריך': serialDate
+                };
+
+                if (ride['ספק'] === 'בון תור') {
+                    supplierRide['סה"כ ללקוח-לאחר הנחה'] = String(supplierPrice);
+                    supplier1.push(supplierRide);
+                } else {
+                    supplierRide['סה"כ ללקוח-לפני מעמ'] = String(supplierPrice);
+                    supplier2.push(supplierRide);
+                }
+            });
+
+            for (let i = 0; i < randomInt(1, 3); i++) {
+                const extraId = String(randomInt(100000, 999999));
+                const now = new Date();
+                const serialDate = (now.getTime() / 86400000) + 25569;
+
+                if (Math.random() > 0.5) {
+                    supplier1.push({
+                        'מספר ויזה': extraId,
+                        'תאריך': serialDate,
+                        'סה"כ ללקוח-לאחר הנחה': String(randomPrice())
+                    });
+                } else {
+                    supplier2.push({
+                        'מספר ויזה': extraId,
+                        'תאריך': serialDate,
+                        'סה"כ ללקוח-לפני מעמ': String(randomPrice())
+                    });
+                }
+            }
+
+            return {
+                mainRides,
+                supplier1,
+                supplier2,
+                employees,
+                departments
+            };
+        };
+
+        // --- Custom Hooks ---
+
+        const useLocalStorage = (key, initialValue) => {
+            const [storedValue, setStoredValue] = useState(() => {
+                try {
+                    const item = localStorage.getItem(key);
+                    return item ? JSON.parse(item) : initialValue;
+                } catch (error) {
+                    console.error(`Error loading ${key} from localStorage:`, error);
+                    return initialValue;
+                }
+            });
+
+            const setValue = useCallback((value) => {
+                try {
+                    setStoredValue(value);
+                    localStorage.setItem(key, JSON.stringify(value));
+                } catch (error) {
+                    console.error(`Error saving ${key} to localStorage:`, error);
+                }
+            }, [key]);
+
+            return [storedValue, setValue];
+        };
+
+        // --- Analysis Engine ---
+
+        const performMainAnalysis = (mainData, supplier1Data, supplier2Data, employeeLookup) => {
+            const supplier1Comparison = [];
+            const supplier2Comparison = [];
+            const ridesWithoutPassengers = [];
+            const ridesWithZeroPrice = [];
+            const unmappedEmployeeMap = new Map();
+            const departmentCosts = {};
+
+            const mainMap = {};
+            mainData.forEach(ride => {
+                if (isSummaryRow(ride)) return;
+                if (ride['_ID']) mainMap[ride['_ID']] = ride;
+            });
+
+            // Match from Supplier 1
+            supplier1Data.forEach(suppRide => {
+                if (isSummaryRow(suppRide)) return;
+                const id = String(suppRide['מספר ויזה'] || '').trim();
+                if (!id) return;
+
+                const suppPrice = getPriceFromRow(suppRide, CONSTANTS.PRICE_KEYS.SUPPLIER1);
+                const mainRide = mainMap[id];
+                const date = formatDate(suppRide['תאריך']);
+
+                if (mainRide) {
+                    const ourPrice = getPriceFromRow(mainRide, CONSTANTS.PRICE_KEYS.MAIN);
+                    const diff = Math.abs(ourPrice - suppPrice);
+                    const status = diff < CONSTANTS.PRICE_TOLERANCE ? CONSTANTS.STATUS.OK : CONSTANTS.STATUS.PRICE_DIFF;
+
+                    supplier1Comparison.push({
+                        rideId: id,
+                        date: formatDate(mainRide['תאריך']) || date,
+                        passengers: mainRide['נוסעים'],
+                        origin: mainRide['מוצא'] || mainRide['Source'] || '',
+                        destination: mainRide['יעד'] || mainRide['Destination'] || '',
+                        ourPrice,
+                        suppPrice,
+                        diff: diff.toFixed(2),
+                        status,
+                        _timestamp: getTimestamp(mainRide['תאריך'] || suppRide['תאריך'])
+                    });
+                } else {
+                    supplier1Comparison.push({
+                        rideId: id,
+                        date,
+                        passengers: '-',
+                        origin: '',
+                        destination: '',
+                        ourPrice: 0,
+                        suppPrice,
+                        diff: suppPrice.toFixed(2),
+                        status: 'חסר במערכת שלנו',
+                        _timestamp: getTimestamp(suppRide['תאריך'])
+                    });
+                }
+            });
+
+            // Match from Supplier 2
+            supplier2Data.forEach(suppRide => {
+                if (isSummaryRow(suppRide)) return;
+                const id = String(suppRide['מספר ויזה'] || '').trim();
+                if (!id) return;
+
+                const suppPrice = getPriceFromRow(suppRide, CONSTANTS.PRICE_KEYS.SUPPLIER2);
+                const mainRide = mainMap[id];
+                const date = formatDate(suppRide['תאריך']);
+
+                if (mainRide) {
+                    const ourPrice = getPriceFromRow(mainRide, CONSTANTS.PRICE_KEYS.MAIN);
+                    const diff = Math.abs(ourPrice - suppPrice);
+                    const status = diff < CONSTANTS.PRICE_TOLERANCE ? CONSTANTS.STATUS.OK : CONSTANTS.STATUS.PRICE_DIFF;
+
+                    supplier2Comparison.push({
+                        rideId: id,
+                        date: formatDate(mainRide['תאריך']) || date,
+                        passengers: mainRide['נוסעים'],
+                        origin: mainRide['מוצא'] || mainRide['Source'] || '',
+                        destination: mainRide['יעד'] || mainRide['Destination'] || '',
+                        ourPrice,
+                        suppPrice,
+                        diff: diff.toFixed(2),
+                        status,
+                        _timestamp: getTimestamp(mainRide['תאריך'] || suppRide['תאריך'])
+                    });
+                } else {
+                    supplier2Comparison.push({
+                        rideId: id,
+                        date,
+                        passengers: '-',
+                        origin: '',
+                        destination: '',
+                        ourPrice: 0,
+                        suppPrice,
+                        diff: suppPrice.toFixed(2),
+                        status: 'חסר במערכת שלנו',
+                        _timestamp: getTimestamp(suppRide['תאריך'])
+                    });
+                }
+            });
+
+            // Check for missing from supplier
+            const matchedIds = new Set([
+                ...supplier1Comparison.map(r => r.rideId),
+                ...supplier2Comparison.map(r => r.rideId)
+            ]);
+
+            mainData.forEach(ride => {
+                if (isSummaryRow(ride)) return;
+                const rideId = String(ride['_ID'] || '').trim();
+                if (!rideId || matchedIds.has(rideId)) return;
+
+                const ourPrice = getPriceFromRow(ride, CONSTANTS.PRICE_KEYS.MAIN);
+                const comp = {
+                    rideId,
+                    date: formatDate(ride['תאריך']),
+                    passengers: ride['נוסעים'],
+                    origin: ride['מוצא'] || ride['Source'] || '',
+                    destination: ride['יעד'] || ride['Destination'] || '',
+                    ourPrice,
+                    suppPrice: 0,
+                    diff: ourPrice.toFixed(2),
+                    status: CONSTANTS.STATUS.MISSING_AT_SUPPLIER,
+                    _timestamp: getTimestamp(ride['תאריך'])
+                };
+
+                if (ride['ספק'] === CONSTANTS.SUPPLIERS.BON_TOR) supplier1Comparison.push(comp);
+                else if (ride['ספק'] === CONSTANTS.SUPPLIERS.HORI) supplier2Comparison.push(comp);
+            });
+
+            // Sort chronologically
+            const chronologicalSort = (a, b) => (a._timestamp || 0) - (b._timestamp || 0);
+            supplier1Comparison.sort(chronologicalSort);
+            supplier2Comparison.sort(chronologicalSort);
+
+            // Allocation & Anomaly detection
+            mainData.forEach(ride => {
+                if (isSummaryRow(ride)) return;
+                const rideId = String(ride['_ID'] || '').trim();
+                const passengers = ride['נוסעים'];
+                const price = getPriceFromRow(ride, 'מחיר');
+                const date = formatDate(ride['תאריך']);
+                const supplier = ride['ספק'] || '';
+                const origin = ride['מוצא'] || ride['Source'] || '';
+                const destination = ride['יעד'] || ride['Destination'] || '';
+
+                if (price === 0) {
+                    ridesWithZeroPrice.push({ rideId, date, passengers, supplier });
+                }
+
+                if (!passengers || passengers.trim() === '') {
+                    ridesWithoutPassengers.push({ rideId, date, supplier, price });
+                    return;
+                }
+
+                const passengerIds = extractPassengerIds(passengers);
+                passengerIds.forEach(pid => {
+                    if (!employeeLookup[pid]) {
+                        if (!unmappedEmployeeMap.has(pid)) {
+                            let passengerName = pid;
+                            const match = passengers.match(new RegExp(`([^;]+)\\s+${pid}`));
+                            if (match) passengerName = match[1].trim();
+                            unmappedEmployeeMap.set(pid, { passengerId: pid, name: passengerName });
+                        }
+                    }
+                });
+
+                const totalPassengers = passengerIds.length;
+                if (totalPassengers > 0) {
+                    passengerIds.forEach(pid => {
+                        const dept = employeeLookup[pid];
+                        if (dept) {
+                            if (!departmentCosts[dept]) departmentCosts[dept] = [];
+                            departmentCosts[dept].push({
+                                rideId,
+                                date,
+                                origin,
+                                destination,
+                                passengers,
+                                fullPrice: price,
+                                totalPassengers,
+                                deptPassengerCount: 1,
+                                deptShare: (price / totalPassengers).toFixed(2)
+                            });
+                        }
+                    });
+                }
+            });
+
+            return {
+                supplier1Comparison,
+                supplier2Comparison,
+                ridesWithoutPassengers,
+                ridesWithZeroPrice,
+                unmappedEmployees: Array.from(unmappedEmployeeMap.values()),
+                departmentCosts
+            };
+        };
+
+        // --- Main App Component ---
+
+        const App = () => {
+            const [mainFile, setMainFile] = useState(null);
+            const [supplier1File, setSupplier1File] = useState(null);
+            const [supplier2File, setSupplier2File] = useState(null);
+            const [employeeFile, setEmployeeFile] = useState(null);
+
+            const [mainData, setMainData] = useState([]);
+            const [supplier1Data, setSupplier1Data] = useState([]);
+            const [supplier2Data, setSupplier2Data] = useState([]);
+            const [employeeData, setEmployeeData] = useState([]);
+
+            const [supplierStage, setSupplierStage] = useState(CONSTANTS.SUPPLIER_STAGES.INITIAL);
+            const [departments, setDepartments] = useLocalStorage('departmentList', []);
+            const [manualAssignments, setManualAssignments] = useLocalStorage('manualDepartmentAssignments', {});
+            const [analyzed, setAnalyzed] = useState(false);
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState('');
+            const [filters, setFilters] = useState({ s1: CONSTANTS.FILTER_OPTIONS.ALL, s2: CONSTANTS.FILTER_OPTIONS.ALL });
+            const [exportDept, setExportDept] = useState('');
+            const [batteryPercent, setBatteryPercent] = useState(0);
+            const [batteryCharged, setBatteryCharged] = useState(false);
+
+            const handleEmployeeFile = async (f) => {
+                setEmployeeFile(f);
+                try {
+                    const data = await parseCSV(f);
+                    setEmployeeData(data);
+                    const depts = new Set();
+                    data.forEach(e => {
+                        if (e['מחלקה']?.trim()) depts.add(e['מחלקה'].trim());
+                    });
+                    setDepartments(Array.from(depts));
+                } catch (e) {
+                    setError('שגיאה בקובץ עובדים: ' + e.message);
+                }
+            };
+
+            const handleSupplierUpload = async (f) => {
+                try {
+                    if (supplierStage === CONSTANTS.SUPPLIER_STAGES.INITIAL) {
+                        setSupplier1File(f);
+                        setSupplierStage(CONSTANTS.SUPPLIER_STAGES.LOADING_FIRST);
+                        const data = await parseExcel(f);
+                        setSupplier1Data(data);
+                        setTimeout(() => setSupplierStage(CONSTANTS.SUPPLIER_STAGES.AWAITING_SECOND), 1200);
+                    } else if (supplierStage === CONSTANTS.SUPPLIER_STAGES.AWAITING_SECOND) {
+                        setSupplier2File(f);
+                        const data = await parseExcel(f);
+                        setSupplier2Data(data);
+                        setSupplierStage(CONSTANTS.SUPPLIER_STAGES.COMPLETE);
+                    }
+                } catch (e) {
+                    setError('שגיאה בקובץ ספק: ' + e.message);
+                }
+            };
+
+            const analyzeData = async () => {
+                setLoading(true);
+                setError('');
+                try {
+                    const md = await parseCSV(mainFile);
+                    setMainData(md);
+                    setAnalyzed(true);
+                } catch (e) {
+                    setError('שגיאה בניתוח: ' + e.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const clearData = () => {
+                setMainFile(null);
+                setSupplier1File(null);
+                setSupplier2File(null);
+                setEmployeeFile(null);
+                setMainData([]);
+                setSupplier1Data([]);
+                setSupplier2Data([]);
+                setEmployeeData([]);
+                setAnalyzed(false);
+                setLoading(false);
+                setError('');
+                setSupplierStage(CONSTANTS.SUPPLIER_STAGES.INITIAL);
+                setExportDept('');
+            };
+
+            const loadDemoData = () => {
+                const demoData = generateRandomDemoData();
+                setMainData(demoData.mainRides);
+                setSupplier1Data(demoData.supplier1);
+                setSupplier2Data(demoData.supplier2);
+                setEmployeeData(demoData.employees);
+                setDepartments(demoData.departments);
+                setSupplierStage(CONSTANTS.SUPPLIER_STAGES.COMPLETE);
+                setAnalyzed(true);
+            };
+
+            const employeeLookup = useMemo(() => {
+                const l = {};
+                employeeData.forEach(e => {
+                    if (e['מספר נוסע']) l[e['מספר נוסע']] = e['מחלקה'] || '';
+                });
+                return { ...l, ...manualAssignments };
+            }, [employeeData, manualAssignments]);
+
+            // Battery charging animation when all files are ready (runs only once)
+            useEffect(() => {
+                const isReady = mainFile && supplierStage === CONSTANTS.SUPPLIER_STAGES.COMPLETE && employeeFile && !loading && !analyzed;
+
+                if (isReady && !batteryCharged) {
+                    setBatteryPercent(0);
+                    const duration = 2000; // 2 seconds
+                    const steps = 20;
+                    const increment = 100 / steps;
+                    const stepDuration = duration / steps;
+
+                    let currentStep = 0;
+                    const interval = setInterval(() => {
+                        currentStep++;
+                        setBatteryPercent(Math.min(currentStep * increment, 100));
+
+                        if (currentStep >= steps) {
+                            clearInterval(interval);
+                            setBatteryCharged(true); // Mark as charged
+                        }
+                    }, stepDuration);
+
+                    return () => clearInterval(interval);
+                } else if (!isReady) {
+                    // Reset when files are cleared
+                    setBatteryPercent(0);
+                    setBatteryCharged(false);
+                }
+            }, [mainFile, supplierStage, employeeFile, loading, analyzed, batteryCharged]);
+
+            const results = useMemo(() => {
+                if (!analyzed) return null;
+                return performMainAnalysis(mainData, supplier1Data, supplier2Data, employeeLookup);
+            }, [analyzed, mainData, supplier1Data, supplier2Data, employeeLookup]);
+
+            const filterData = useCallback((data, filter) => {
+                if (filter === CONSTANTS.FILTER_OPTIONS.ALL) return data;
+                if (filter === CONSTANTS.FILTER_OPTIONS.ISSUES) return data.filter(r => r.status !== CONSTANTS.STATUS.OK);
+                if (filter === CONSTANTS.FILTER_OPTIONS.PRICE_DIFF) return data.filter(r => r.status === CONSTANTS.STATUS.PRICE_DIFF);
+                if (filter === CONSTANTS.FILTER_OPTIONS.MISSING) return data.filter(r => r.status.includes('חסר'));
+                return data;
+            }, []);
+
+            const exportHandler = (dept) => {
+                if (!results || !results.departmentCosts[dept]) return alert('אין נתונים');
+                const data = results.departmentCosts[dept];
+                const rows = [['מספר נסיעה', 'תאריך', 'מקור', 'יעד', 'נוסעים', 'מחיר מלא', 'מספר נוסעים', 'חלק המחלקה']];
+                let total = 0;
+                data.forEach(r => {
+                    rows.push([r.rideId, r.date, r.origin, r.destination, r.passengers, r.fullPrice, r.totalPassengers, r.deptShare]);
+                    total += parseFloat(r.deptShare);
+                });
+                rows.push(['', '', '', '', '', '', 'סה"כ', total.toFixed(2)]);
+                const ws = XLSX.utils.aoa_to_sheet(rows);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, dept);
+                XLSX.writeFile(wb, `${dept}_report.xlsx`);
+            };
+
+
+            return (
+                <div className="max-w-7xl mx-auto p-8">
+                    <header className="text-center mb-12 animate-float">
+                        <h1 className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-indigo-400 to-violet-400 mb-3 tracking-tighter neon-text-blue">
+                            RydeCheck
+                        </h1>
+                        <p className="text-slate-400 font-medium text-sm uppercase tracking-widest">מערכת חכמה להתאמת נסיעות וניהול תקציב</p>
+                    </header>
+
+                    {error && (
+                        <div className="glass border-r-4 border-rose-500 text-rose-400 p-4 rounded-xl mb-8 flex items-center gap-3 animate-in">
+                            <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+                            </svg>
+                            <span className="font-bold">{error}</span>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-12">
+                        <FileUpload
+                            label="קובץ רייד ראשי"
+                            accept=".csv"
+                            onFileSelect={setMainFile}
+                            fileName={mainFile?.name}
+                            isSuccess={!!mainFile}
+                        />
+
+                        <FileUpload
+                            label={supplierStage < 2 ? "ספק 1 - בון תור" : "ספק 2 - מוניות חורי"}
+                            secondaryLabel={supplierStage === 3 ? "2/2 קבצים נטענו" : supplierStage >= 2 ? "1/2 קבצים נטענו" : "0/2 קבצים נטענו"}
+                            accept=".xlsx"
+                            onFileSelect={handleSupplierUpload}
+                            isLoading={supplierStage === 1}
+                            isSuccess={supplierStage === 3}
+                            needsAttention={supplierStage === 2}
+                            placeholderText={supplierStage < 2 ? "טען קובץ בון תור" : "טען קובץ מוניות חורי"}
+                            fileName={supplierStage === 3 ? "כל הספקים נטענו" : ''}
+                        />
+
+                        <FileUpload
+                            label="מסד נתונים עובדים"
+                            accept=".csv"
+                            onFileSelect={handleEmployeeFile}
+                            fileName={employeeFile?.name}
+                            isSuccess={!!employeeFile}
+                        />
+                    </div>
+
+                    <div className="flex justify-center gap-4 mb-12">
+                        <Button onClick={loadDemoData} variant="secondary">
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                            </svg>
+                            טען נתוני דמה
+                        </Button>
+                        <Button onClick={clearData} variant="ghost">
+                            נקה הכל
+                        </Button>
+                        <Button
+                            onClick={analyzeData}
+                            disabled={!mainFile || supplierStage < 3 || !employeeFile || loading}
+                            className={`px-12 ${batteryPercent === 100 && !analyzed ? 'battery-ready' : analyzed ? 'bg-emerald-500 hover:bg-emerald-400' : ''}`}
+                        >
+                            {loading ? 'מנתח...' : analyzed ? (
+                                <div className="flex items-center gap-2">
+                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" />
+                                    </svg>
+                                    <span>דוח מוכן</span>
+                                </div>
+                            ) : (
+                                batteryPercent > 0 ? (
+                                    <div className="flex items-center gap-3">
+                                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <rect x="2" y="7" width="18" height="10" rx="2" strokeWidth="2" />
+                                            <rect x="4" y="9" width={`${batteryPercent * 0.14}`} height="6" fill={batteryPercent === 100 ? "#34d399" : "#38bdf8"} />
+                                            <path d="M20 10h2v4h-2" strokeWidth="2" />
+                                        </svg>
+                                        <span>{Math.round(batteryPercent)}%</span>
+                                        {batteryPercent === 100 && <span>התחל ניתוח נתונים</span>}
+                                    </div>
+                                ) : 'התחל ניתוח נתונים'
+                            )}
+                        </Button>
+                    </div>
+
+                    {departments.length > 0 && (
+                        <DepartmentManager
+                            departments={departments.sort()}
+                            onAdd={d => setDepartments([...departments, d])}
+                            onRemove={d => setDepartments(departments.filter(x => x !== d))}
+                        />
+                    )}
+
+                    {results && (
+                        <div className="space-y-10 animate-in">
+                            <ResultsTable
+                                title="אי-התאמות ספק 1 (בון תור)"
+                                columns={[
+                                    { key: 'rideId', label: 'נסיעה' },
+                                    { key: 'date', label: 'תאריך' },
+                                    { key: 'origin', label: 'מוצא' },
+                                    { key: 'destination', label: 'יעד' },
+                                    { key: 'ourPrice', label: 'שלנו' },
+                                    { key: 'suppPrice', label: 'ספק' },
+                                    { key: 'status', label: 'סטטוס' }
+                                ]}
+                                data={filterData(results.supplier1Comparison, filters.s1)}
+                                currentFilter={filters.s1}
+                                onFilterChange={v => setFilters({ ...filters, s1: v })}
+                                filterOptions={[
+                                    { value: 'all', label: 'הכל' },
+                                    { value: 'issues', label: 'רק בעיות' },
+                                    { value: 'price_diff', label: 'פערי מחיר' },
+                                    { value: 'missing', label: 'נסיעות חסרות' }
+                                ]}
+                                colorRow={r => r.status !== 'תקין' ? 'bg-amber-500/10' : ''}
+                            />
+
+                            <ResultsTable
+                                title="אי-התאמות ספק 2 (חורי)"
+                                columns={[
+                                    { key: 'rideId', label: 'נסיעה' },
+                                    { key: 'date', label: 'תאריך' },
+                                    { key: 'origin', label: 'מוצא' },
+                                    { key: 'destination', label: 'יעד' },
+                                    { key: 'ourPrice', label: 'שלנו' },
+                                    { key: 'suppPrice', label: 'ספק' },
+                                    { key: 'status', label: 'סטטוס' }
+                                ]}
+                                data={filterData(results.supplier2Comparison, filters.s2)}
+                                currentFilter={filters.s2}
+                                onFilterChange={v => setFilters({ ...filters, s2: v })}
+                                filterOptions={[
+                                    { value: 'all', label: 'הכל' },
+                                    { value: 'issues', label: 'רק בעיות' },
+                                    { value: 'price_diff', label: 'פערי מחיר' },
+                                    { value: 'missing', label: 'נסיעות חסרות' }
+                                ]}
+                                colorRow={r => r.status !== 'תקין' ? 'bg-amber-500/10' : ''}
+                            />
+
+                            {Object.keys(results.departmentCosts).length > 0 && (
+                                <Card className="border-t-4 border-violet-500/50" noHover={true}>
+                                    <h3 className="text-xl font-black uppercase tracking-widest text-slate-100 mb-6">
+                                        מרכז ייצוא דוחות למחלקות
+                                    </h3>
+                                    <div className="flex flex-col md:flex-row gap-4">
+                                        <CustomSelect
+                                            options={Object.keys(results.departmentCosts).sort()}
+                                            value={exportDept}
+                                            onChange={setExportDept}
+                                            placeholder="בחר מחלקה לייצוא..."
+                                            className="flex-1"
+                                        />
+                                        <Button
+                                            onClick={() => exportHandler(exportDept)}
+                                            disabled={!exportDept}
+                                            variant="purple"
+                                            className="md:w-64"
+                                        >
+                                            ייצא דוח Excel
+                                        </Button>
+                                    </div>
+                                </Card>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+
+</html>
